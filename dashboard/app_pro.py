@@ -1,0 +1,1037 @@
+from pathlib import Path
+from datetime import datetime, timezone
+import json
+import socket
+
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+
+# =========================================================
+# SMART RETAIL | E-COMMERCE BIG DATA INTELLIGENCE
+# =========================================================
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "dashboard" / "data"
+
+st.set_page_config(
+    page_title="Smart Retail | Commerce Intelligence",
+    page_icon="◈",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# ---------------- DESIGN ----------------
+
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap');
+
+:root {
+    --navy:#14283F;
+    --blue:#3268D5;
+    --teal:#159A91;
+    --ink:#1C2E43;
+    --muted:#64748B;
+    --bg:#F3F6FA;
+    --line:#E2E8F0;
+}
+
+html, body, [class*="css"] {
+    font-family:'DM Sans',sans-serif;
+    color:var(--ink);
+}
+.stApp {background:var(--bg);}
+.block-container {
+    max-width:1550px;
+    padding-top:1.6rem;
+    padding-bottom:3rem;
+}
+[data-testid="stSidebar"] {
+    background:#14283F;
+    border-right:1px solid #263D55;
+}
+[data-testid="stSidebar"] * {color:#EAF1F8 !important;}
+[data-testid="stSidebar"] [data-testid="stRadio"] label {
+    padding:11px 12px;
+    border-radius:8px;
+    font-weight:600;
+}
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+    background:#29425D;
+}
+[data-testid="stSidebar"] hr {border-color:#344B63;}
+
+h1,h2,h3,h4 {
+    font-family:'Manrope',sans-serif !important;
+    color:#1C2E43 !important;
+    font-weight:800 !important;
+}
+[data-testid="stMetric"] {
+    background:white;
+    border:1px solid #E2E8F0;
+    border-radius:13px;
+    padding:17px 18px;
+    box-shadow:0 3px 12px rgba(20,40,63,.035);
+}
+[data-testid="stMetricLabel"] {
+    color:#64748B !important;
+    font-size:12px !important;
+    font-weight:700 !important;
+}
+[data-testid="stMetricValue"] {
+    color:#14283F !important;
+    font-weight:800 !important;
+}
+div[data-testid="stPlotlyChart"] {
+    background:white;
+    border:1px solid #E2E8F0;
+    border-radius:13px;
+    padding:7px;
+}
+[data-testid="stDataFrame"] {
+    border:1px solid #E2E8F0;
+    border-radius:12px;
+}
+div.stButton > button {
+    background:#3268D5;
+    color:white;
+    border:0;
+    border-radius:8px;
+    font-weight:700;
+}
+div.stButton > button:hover {
+    background:#244FA9;
+    color:white;
+}
+.hero {
+    background:linear-gradient(110deg,#14283F,#1C4668);
+    padding:29px 30px;
+    border-radius:16px;
+    margin-bottom:23px;
+    box-shadow:0 8px 25px rgba(20,40,63,.12);
+}
+.eyebrow {
+    color:#8BC8E7;
+    font-size:11px;
+    font-weight:800;
+    letter-spacing:2px;
+}
+.hero-title {
+    color:white;
+    font-family:'Manrope',sans-serif;
+    font-size:29px;
+    font-weight:800;
+    margin-top:8px;
+}
+.hero-sub {
+    color:#D5E1EC;
+    font-size:14px;
+    margin-top:7px;
+}
+.section {
+    font-family:'Manrope',sans-serif;
+    font-size:17px;
+    font-weight:800;
+    color:#1C2E43;
+    margin:23px 0 12px;
+}
+.small-note {
+    color:#64748B;
+    font-size:12px;
+}
+</style>
+""", unsafe_allow_html=True)
+
+
+def hero(tag, title, subtitle):
+    st.markdown(f"""
+    <div class="hero">
+      <div class="eyebrow">{tag}</div>
+      <div class="hero-title">{title}</div>
+      <div class="hero-sub">{subtitle}</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+
+def section(title):
+    st.markdown(f'<div class="section">{title}</div>', unsafe_allow_html=True)
+
+
+def csv_file(name):
+    path = DATA / name
+    if not path.exists():
+        return pd.DataFrame()
+    try:
+        return pd.read_csv(path)
+    except Exception:
+        return pd.DataFrame()
+
+
+def num(df, col):
+    if col not in df.columns:
+        return pd.Series([0] * len(df))
+    return pd.to_numeric(df[col], errors="coerce").fillna(0)
+
+
+def money(value):
+    return f"${float(value):,.2f}"
+
+
+def percent(value):
+    return f"{float(value):.2f}%"
+
+
+def chart(fig, height=350):
+    fig.update_layout(
+        height=height,
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+        font=dict(family="DM Sans", color="#334155", size=12),
+        title=dict(font=dict(size=15, color="#1C2E43")),
+        margin=dict(l=25, r=20, t=55, b=30),
+        xaxis=dict(showgrid=False, linecolor="#E2E8F0"),
+        yaxis=dict(gridcolor="#EDF1F6", zeroline=False),
+        hoverlabel=dict(bgcolor="#14283F", font_color="white")
+    )
+    return fig
+
+
+def metric_cards(items):
+    cols = st.columns(len(items))
+    for col, (label, value, help_text) in zip(cols, items):
+        with col:
+            st.metric(label, value, help=help_text)
+
+
+# ---------------- DATA ----------------
+
+monthly = csv_file("gold_monthly_performance.csv")
+platform = csv_file("gold_platform_performance.csv")
+customer = csv_file("gold_customer_performance.csv")
+product = csv_file("gold_product_performance.csv")
+traffic = csv_file("gold_traffic_performance.csv")
+
+
+# ---------------- NAVIGATION ----------------
+
+with st.sidebar:
+    st.markdown("""
+    <div style="padding:12px 4px 22px;">
+      <div style="font-size:10px;letter-spacing:2px;color:#8BC8E7;
+      font-weight:800;">DATA ENGINEERING PLATFORM</div>
+      <div style="font-family:Manrope;font-size:30px;font-weight:800;
+      color:white;margin-top:6px;">SMART RETAIL<span style="color:#53B8C3">.</span></div>
+      <div style="font-size:10px;color:#B8C8D8;letter-spacing:1px;">
+      COMMERCE INTELLIGENCE
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.divider()
+
+    page = st.radio(
+        "WORKSPACE",
+        [
+            "Executive Overview",
+            "Platform Analytics",
+            "Customer Intelligence",
+            "Product Intelligence",
+            "Traffic Intelligence",
+            "Live Streaming Monitor",
+            "Data Quality & Pipeline Monitoring",
+            "Pipeline Health Monitor"
+        ],
+        label_visibility="visible"
+    )
+
+    st.divider()
+    st.markdown("**DATA PIPELINE**")
+
+    pipeline = [
+        ("01  KAFKA", "Event ingestion"),
+        ("02  SPARK", "Structured Streaming"),
+        ("03  DELTA LAKE", "Processed storage"),
+        ("04  SMART RETAIL", "Analytics dashboard"),
+        ("05  AIRFLOW", "Data quality DAG active")
+    ]
+
+    for name, detail in pipeline:
+        st.markdown(
+            f"<div style='padding:8px 0;border-bottom:1px solid #344B63;'>"
+            f"<div style='font-weight:800;font-size:11px;'>{name}</div>"
+            f"<div style='font-size:10px;color:#B8C8D8;'>{detail}</div></div>",
+            unsafe_allow_html=True
+        )
+
+    st.markdown("""
+    <div style="font-size:10px;color:#91A7BC;margin-top:22px;">
+    E-COMMERCE CLICKSTREAM ANALYTICS<br>
+    BIG DATA PORTFOLIO PROJECT
+    </div>
+    """, unsafe_allow_html=True)
+
+
+# =========================================================
+# EXECUTIVE OVERVIEW
+# =========================================================
+
+if page == "Executive Overview":
+
+    hero(
+        "EXECUTIVE DASHBOARD / 01",
+        "Commerce Intelligence Overview",
+        "Historical clickstream analytics and a real-time Big Data processing platform."
+    )
+
+    if not monthly.empty:
+        r = monthly.iloc[0]
+        metric_cards([
+            ("Analysed sessions", f"{int(float(r.get('total_sessions',0))):,}", "Historical analytical sample"),
+            ("Purchase sessions", f"{int(float(r.get('purchase_sessions',0))):,}", "Sessions with purchases"),
+            ("Conversion rate", percent(r.get("conversion_rate_pct",0)), "Historical sample conversion"),
+            ("Revenue", money(r.get("total_revenue_usd",0)), "Historical sample revenue")
+        ])
+    else:
+        st.warning("Historical monthly performance data is unavailable.")
+
+    section("COMMERCE PLATFORM PERFORMANCE")
+
+    if not platform.empty:
+        left, right = st.columns(2)
+
+        p = platform.copy()
+        p["Sessions"] = num(p, "total_sessions")
+        p["Revenue"] = num(p, "total_revenue_usd")
+
+        with left:
+            fig = px.bar(
+                p.sort_values("Sessions"),
+                x="Sessions", y="platform",
+                orientation="h",
+                color="Sessions",
+                color_continuous_scale="Blues",
+                title="Session volume by platform"
+            )
+            st.plotly_chart(chart(fig), width="stretch")
+
+        with right:
+            fig = px.pie(
+                p, names="platform", values="Revenue",
+                hole=.62,
+                title="Revenue contribution",
+                color_discrete_sequence=[
+                    "#3268D5","#159A91","#D99018","#7589A5","#947DB9"
+                ]
+            )
+            st.plotly_chart(chart(fig), width="stretch")
+
+        st.dataframe(platform, width="stretch", hide_index=True)
+
+    section("BIG DATA PROCESSING ARCHITECTURE")
+
+    st.markdown("""
+    <div style="background:white;border:1px solid #E2E8F0;
+    border-radius:14px;padding:25px 12px;">
+    <div style="display:flex;justify-content:space-around;
+    align-items:center;flex-wrap:wrap;gap:15px;text-align:center;">
+      <div><b style="color:#3268D5;">KAFKA</b><br><small>Ingestion</small></div>
+      <b style="color:#94A3B8;font-size:22px;">→</b>
+      <div><b style="color:#159A91;">SPARK</b><br><small>Stream processing</small></div>
+      <b style="color:#94A3B8;font-size:22px;">→</b>
+      <div><b style="color:#16845B;">DELTA LAKE</b><br><small>Data storage</small></div>
+      <b style="color:#94A3B8;font-size:22px;">→</b>
+      <div><b style="color:#D99018;">SMART RETAIL</b><br><small>Intelligence</small></div>
+    </div></div>
+    """, unsafe_allow_html=True)
+
+    st.caption(
+        "Historical dashboard metrics use a 5,000-session sample from October 2024. "
+        "The wider source dataset contains approximately 5.77 million records."
+    )
+
+
+# =========================================================
+# HISTORICAL ANALYTICS PAGES
+# =========================================================
+
+def dimension_dashboard(title, description, df, category):
+    hero("HISTORICAL ANALYTICS", title, description)
+
+    if df.empty:
+        st.warning("The required Gold CSV file is missing.")
+        return
+
+    sessions = num(df, "total_sessions").sum()
+    purchases = num(df, "purchase_sessions").sum()
+    revenue = num(df, "total_revenue_usd").sum()
+
+    metric_cards([
+        ("Sessions", f"{sessions:,.0f}", "Displayed categories"),
+        ("Purchase sessions", f"{purchases:,.0f}", "Displayed categories"),
+        ("Revenue", money(revenue), "Displayed categories")
+    ])
+
+    work = df.copy()
+    work["Sessions"] = num(work, "total_sessions")
+    work["Revenue"] = num(work, "total_revenue_usd")
+    work["Conversion"] = num(work, "conversion_rate_pct")
+
+    left, right = st.columns(2)
+
+    with left:
+        fig = px.bar(
+            work.sort_values("Sessions"),
+            x="Sessions", y=category, orientation="h",
+            color="Sessions", color_continuous_scale="Blues",
+            title="Sessions by category"
+        )
+        st.plotly_chart(chart(fig), width="stretch")
+
+    with right:
+        fig = px.bar(
+            work.sort_values("Revenue"),
+            x="Revenue", y=category, orientation="h",
+            color="Revenue", color_continuous_scale="Teal",
+            title="Revenue by category"
+        )
+        st.plotly_chart(chart(fig), width="stretch")
+
+    fig = px.bar(
+        work.sort_values("Conversion", ascending=False),
+        x=category, y="Conversion",
+        color="Conversion", color_continuous_scale="Blues",
+        title="Conversion rate comparison"
+    )
+    st.plotly_chart(chart(fig), width="stretch")
+
+    section("DETAILED DATA")
+    st.dataframe(df, width="stretch", hide_index=True)
+
+
+if page == "Platform Analytics":
+    dimension_dashboard(
+        "Platform Performance",
+        "Compare engagement, purchase outcomes and revenue across commerce platforms.",
+        platform, "platform"
+    )
+
+if page == "Customer Intelligence":
+    dimension_dashboard(
+        "Customer Behaviour",
+        "Explore customer segments, archetypes and purchasing patterns.",
+        customer, "customer_segment"
+    )
+
+if page == "Product Intelligence":
+    dimension_dashboard(
+        "Product Performance",
+        "Analyse category performance and product revenue contribution.",
+        product, "product_category_l1"
+    )
+
+if page == "Traffic Intelligence":
+    dimension_dashboard(
+        "Acquisition Channel Analytics",
+        "Understand how acquisition sources contribute to engagement and purchases.",
+        traffic, "traffic_source"
+    )
+
+
+
+# =========================================================
+
+# =========================================================
+# PIPELINE HEALTH MONITOR
+# =========================================================
+
+if page == "Pipeline Health Monitor":
+
+    hero(
+        "SYSTEM OPERATIONS / 08",
+        "Pipeline Health Monitor",
+        "Monitor service availability, streaming processes and storage health."
+    )
+
+    def check_port(port):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1.5):
+                return True
+        except OSError:
+            return False
+
+    def check_process(script_name):
+        proc_dir = Path("/proc")
+
+        for cmdline in proc_dir.glob("[0-9]*/cmdline"):
+            try:
+                command = cmdline.read_bytes().replace(b"\x00", b" ").decode(
+                    "utf-8", errors="ignore"
+                )
+                if script_name in command:
+                    return True
+            except (OSError, PermissionError):
+                continue
+
+        return False
+
+    @st.fragment(run_every="10s")
+    def render_pipeline_health():
+
+        kafka_ok = check_port(9092)
+        producer_ok = check_process("kafka/producer.py")
+        spark_ok = check_process("spark/consumer_realtime.py")
+        airflow_ok = check_port(8080)
+
+        dashboard_port = next(
+            (port for port in [8503, 8502] if check_port(port)),
+            None
+        )
+        dashboard_ok = dashboard_port is not None
+
+        delta_dir = ROOT / "data" / "realtime" / "events_delta"
+        parquet_files = list(delta_dir.glob("*.parquet")) if delta_dir.exists() else []
+        delta_ok = len(parquet_files) > 0
+
+        last_write = "No Parquet files found"
+
+        if parquet_files:
+            latest_file = max(parquet_files, key=lambda p: p.stat().st_mtime)
+            modified = datetime.fromtimestamp(
+                latest_file.stat().st_mtime, timezone.utc
+            )
+            last_write = modified.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+        report_path = ROOT / "reports" / "airflow_data_quality_report.json"
+        report_ok = report_path.exists()
+
+        checks = [
+            ("Kafka Broker", kafka_ok, "Port 9092 reachable" if kafka_ok else "Port 9092 unavailable"),
+            ("Kafka Producer", producer_ok, "Producer process detected" if producer_ok else "Producer process not detected"),
+            ("Spark Streaming", spark_ok, "Spark consumer process detected" if spark_ok else "Spark consumer process not detected"),
+            ("Delta Lake", delta_ok, f"{len(parquet_files)} Parquet data files available" if delta_ok else "No Parquet data files found"),
+            ("Airflow", airflow_ok, "Web interface reachable on port 8080" if airflow_ok else "Airflow web interface unavailable"),
+            ("Streamlit Dashboard", dashboard_ok, f"Dashboard reachable on port {dashboard_port}" if dashboard_ok else "Dashboard port unavailable"),
+            ("Airflow Quality Report", report_ok, "Quality report available" if report_ok else "Quality report not generated"),
+        ]
+
+        online_count = sum(1 for _, ok, _ in checks if ok)
+        total_count = len(checks)
+
+        st.markdown("### Infrastructure status")
+
+        a, b, c = st.columns(3)
+        a.metric("Components Available", f"{online_count}/{total_count}")
+        b.metric("Components Unavailable", total_count - online_count)
+        c.metric("Delta Parquet Files", len(parquet_files))
+
+        st.progress(online_count / total_count)
+
+        if online_count == total_count:
+            st.success("All monitored components are available.")
+        else:
+            st.warning(
+                f"{total_count - online_count} component(s) need attention. "
+                "Check the details below."
+            )
+
+        st.divider()
+        st.markdown("### Component health checks")
+
+        health_df = pd.DataFrame([
+            {
+                "Component": name,
+                "Status": "ONLINE" if ok else "OFFLINE",
+                "Details": details
+            }
+            for name, ok, details in checks
+        ])
+
+        st.dataframe(
+            health_df,
+            width="stretch",
+            hide_index=True
+        )
+
+        st.markdown("### Streaming storage")
+
+        left, right = st.columns(2)
+
+        left.metric("Parquet Files", len(parquet_files))
+        right.metric("Latest Delta Write", last_write)
+
+        st.caption(
+            "Checks refresh automatically every 10 seconds. "
+            "Delta availability indicates stored data, not proof of active writes."
+        )
+
+    render_pipeline_health()
+
+
+# AIRFLOW DATA QUALITY MONITOR
+# =========================================================
+
+if page == "Data Quality & Pipeline Monitoring":
+
+    hero(
+        "PIPELINE OPERATIONS / 07",
+        "Data Quality & Pipeline Monitoring",
+        "Monitor Airflow orchestration and validate the historical Gold datasets."
+    )
+
+    report_path = "reports/airflow_data_quality_report.json"
+
+    try:
+        with open(report_path, "r", encoding="utf-8") as report_file:
+            quality_report = json.load(report_file)
+
+        results_df = pd.DataFrame(quality_report["results"])
+
+        total_datasets = quality_report["datasets_checked"]
+        total_records = quality_report["total_records"]
+        duplicate_records = int(results_df["duplicate_records"].sum())
+        invalid_records = int(results_df["invalid_records"].sum())
+
+        status = quality_report["overall_status"]
+
+        st.markdown("### Pipeline execution summary")
+
+        c1, c2, c3, c4 = st.columns(4)
+
+        c1.metric("Pipeline Status", status)
+        c2.metric("Datasets Validated", total_datasets)
+        c3.metric("Records Checked", f"{total_records:,}")
+        c4.metric("Quality Issues", duplicate_records + invalid_records)
+
+        st.caption(
+            "Last report generated (UTC): "
+            + quality_report.get("generated_at_utc", "Not available")
+        )
+
+        st.divider()
+
+        st.markdown("### Dataset validation results")
+
+        display_df = results_df.rename(columns={
+            "file": "Dataset",
+            "records": "Records",
+            "duplicate_records": "Duplicates",
+            "invalid_records": "Invalid Records",
+            "status": "Validation Status"
+        })
+
+        st.dataframe(
+            display_df,
+            width="stretch",
+            hide_index=True
+        )
+
+        st.markdown("### Records processed by dataset")
+
+        records_fig = px.bar(
+            results_df,
+            x="file",
+            y="records",
+            color="status",
+            text="records",
+            title="Gold Dataset Record Counts",
+            color_discrete_map={
+                "PASS": "#16845B",
+                "FAIL": "#D64545"
+            }
+        )
+
+        records_fig.update_layout(
+            template="plotly_white",
+            height=380,
+            xaxis_title="Gold Dataset",
+            yaxis_title="Records",
+            font=dict(color="#172B43"),
+            margin=dict(l=20, r=20, t=60, b=100)
+        )
+
+        st.plotly_chart(records_fig, width="stretch")
+
+        st.markdown("### Data quality issue analysis")
+
+        issues_df = results_df.melt(
+            id_vars=["file"],
+            value_vars=["duplicate_records", "invalid_records"],
+            var_name="Issue Type",
+            value_name="Issue Count"
+        )
+
+        issues_fig = px.bar(
+            issues_df,
+            x="file",
+            y="Issue Count",
+            color="Issue Type",
+            barmode="group",
+            title="Duplicate and Invalid Records"
+        )
+
+        issues_fig.update_layout(
+            template="plotly_white",
+            height=350,
+            font=dict(color="#172B43"),
+            margin=dict(l=20, r=20, t=60, b=100)
+        )
+
+        st.plotly_chart(issues_fig, width="stretch")
+
+        st.success(
+            f"Airflow report loaded successfully. "
+            f"{total_datasets} datasets and {total_records:,} records checked."
+        )
+
+    except FileNotFoundError:
+        st.warning(
+            "Airflow quality report not found. Trigger the Airflow DAG "
+            "to generate the report."
+        )
+
+    except Exception as exc:
+        st.error("Unable to load the Airflow quality report.")
+        st.exception(exc)
+
+
+# =========================================================
+# LIVE KAFKA MONITOR
+# =========================================================
+
+if page == "Live Streaming Monitor":
+
+    hero(
+        "REAL-TIME OPERATIONS / 06",
+        "Live Streaming Monitor",
+        "Inspect incoming Kafka messages and analyse the event stream as it arrives."
+    )
+
+    @st.cache_resource
+    def kafka_consumer():
+        from kafka import KafkaConsumer
+        return KafkaConsumer(
+            "ecommerce-sessions-realtime",
+            bootstrap_servers=["localhost:9092"],
+            group_id="nexus-pro-dashboard",
+            auto_offset_reset="latest",
+            enable_auto_commit=False,
+            consumer_timeout_ms=100,
+            request_timeout_ms=4000,
+            bootstrap_timeout_ms=4000,
+            value_deserializer=lambda x: json.loads(x.decode("utf-8"))
+        )
+
+    if "nexus_events" not in st.session_state:
+        st.session_state.nexus_events = []
+
+    if "nexus_total" not in st.session_state:
+        st.session_state.nexus_total = 0
+
+    if "nexus_start" not in st.session_state:
+        st.session_state.nexus_start = datetime.now(timezone.utc)
+
+    if "nexus_last_received" not in st.session_state:
+        st.session_state.nexus_last_received = None
+
+    @st.fragment(run_every="1s")
+    def live_monitor():
+
+        incoming = []
+
+        try:
+            consumer = kafka_consumer()
+            batches = consumer.poll(timeout_ms=250, max_records=250)
+
+            for records in batches.values():
+                for record in records:
+                    event = record.value
+                    event["_received_at"] = datetime.now(timezone.utc)
+                    event["_partition"] = record.partition
+                    event["_offset"] = record.offset
+                    incoming.append(event)
+
+        except Exception as exc:
+            st.error("Kafka broker connection failed.")
+            st.code(str(exc))
+            st.info(
+                "Start the Kafka broker at localhost:9092, then refresh this page."
+            )
+            return
+
+        if incoming:
+            st.session_state.nexus_events = (
+                incoming + st.session_state.nexus_events
+            )[:1000]
+            st.session_state.nexus_total += len(incoming)
+            st.session_state.nexus_last_received = datetime.now(timezone.utc)
+
+        events = st.session_state.nexus_events
+        df = pd.DataFrame(events) if events else pd.DataFrame()
+
+        last = st.session_state.nexus_last_received
+        seconds_old = (
+            (datetime.now(timezone.utc) - last).total_seconds()
+            if last else None
+        )
+        live = seconds_old is not None and seconds_old < 10
+
+        status = "LIVE · EVENTS ARRIVING" if live else "CONNECTED · WAITING FOR EVENTS"
+        status_color = "#16845B" if live else "#D99018"
+
+        st.markdown(f"""
+        <div style="background:white;border:1px solid #E2E8F0;
+        border-radius:13px;padding:17px 20px;margin-bottom:17px;
+        display:flex;justify-content:space-between;align-items:center;
+        flex-wrap:wrap;gap:10px;">
+          <div>
+            <div style="font-size:10px;color:#64748B;font-weight:800;
+            letter-spacing:1.4px;">KAFKA TOPIC</div>
+            <div style="font-size:17px;font-weight:800;color:#14283F;
+            margin-top:4px;">ecommerce-sessions-realtime</div>
+            <div style="font-size:11px;color:#64748B;">localhost:9092</div>
+          </div>
+          <div style="background:{status_color};color:white;
+          padding:10px 15px;border-radius:30px;font-size:11px;
+          font-weight:800;">● {status}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        if df.empty:
+            metric_cards([
+                ("Events received", "0", "This dashboard session"),
+                ("New this refresh", "0", "Latest polling cycle"),
+                ("Purchases", "0", "Received purchase events"),
+                ("Revenue", "$0.00", "Received purchase revenue")
+            ])
+            st.warning(
+                "No new messages have arrived since this dashboard consumer started. "
+                "The monitor is listening for incoming Kafka events."
+            )
+            st.markdown("""
+            <div style="background:white;border:1px dashed #B8C8D8;
+            border-radius:14px;padding:40px;text-align:center;">
+              <div style="font-size:34px;color:#3268D5;">◉</div>
+              <div style="font-size:19px;font-weight:800;color:#14283F;">
+              Waiting for incoming events</div>
+              <div style="font-size:13px;color:#64748B;margin-top:7px;">
+              New messages will appear automatically when the producer sends them.
+              </div>
+            </div>
+            """, unsafe_allow_html=True)
+            return
+
+        event_types = df.get("event_type", pd.Series(dtype=str)).astype(str)
+        views = int((event_types == "product_view").sum())
+        carts = int((event_types == "add_to_cart").sum())
+        purchases = int((event_types == "purchase").sum())
+
+        revenue = (
+            pd.to_numeric(df["revenue"], errors="coerce").fillna(0).sum()
+            if "revenue" in df.columns else 0
+        )
+
+        sessions = (
+            df["session_id"].nunique()
+            if "session_id" in df.columns else 0
+        )
+        conversion = purchases / sessions * 100 if sessions else 0
+
+        elapsed = max(
+            (datetime.now(timezone.utc) - st.session_state.nexus_start).total_seconds(),
+            1
+        )
+        rate = st.session_state.nexus_total / elapsed * 60
+
+        metric_cards([
+            ("Total events received", f"{st.session_state.nexus_total:,}", "This dashboard session"),
+            ("Events per minute", f"{rate:.1f}", "Average since monitor started"),
+            ("Purchase events", f"{purchases:,}", "Retained event window"),
+            ("Purchase revenue", money(revenue), "Retained event window")
+        ])
+
+        metric_cards([
+            ("Product views", f"{views:,}", "Retained event window"),
+            ("Add to cart", f"{carts:,}", "Retained event window"),
+            ("Unique sessions", f"{sessions:,}", "Retained event window"),
+            ("Session conversion", percent(conversion), "Purchases / unique sessions")
+        ])
+
+        if incoming:
+            st.success(f"{len(incoming)} new event(s) received in this refresh.")
+        else:
+            st.info("Listening for the next Kafka message. Monitor refreshes every second.")
+
+        # Event velocity
+        section("LIVE EVENT VELOCITY")
+
+        velocity = df.copy()
+        velocity["_time"] = pd.to_datetime(
+            velocity["_received_at"], utc=True, errors="coerce"
+        )
+        velocity = velocity.dropna(subset=["_time"]).sort_values("_time")
+
+        if not velocity.empty:
+            velocity["_bucket"] = velocity["_time"].dt.floor("5s")
+            velocity_chart = (
+                velocity.groupby("_bucket").size()
+                .reset_index(name="Events")
+            )
+
+            fig = px.line(
+                velocity_chart,
+                x="_bucket", y="Events",
+                markers=True,
+                title="Incoming Kafka messages · 5-second intervals"
+            )
+            fig.update_traces(line=dict(color="#3268D5", width=3))
+            st.plotly_chart(chart(fig, 330), width="stretch")
+
+        # Event type and platform
+        section("STREAMING EVENT ANALYSIS")
+        left, right = st.columns(2)
+
+        with left:
+            counts = (
+                df["event_type"].value_counts()
+                .rename_axis("Event type")
+                .reset_index(name="Events")
+            )
+            fig = px.bar(
+                counts, x="Event type", y="Events",
+                color="Event type",
+                color_discrete_map={
+                    "product_view": "#3268D5",
+                    "add_to_cart": "#D99018",
+                    "purchase": "#159A91"
+                },
+                title="Event type distribution"
+            )
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(chart(fig, 320), width="stretch")
+
+        with right:
+            if "platform" in df.columns:
+                counts = (
+                    df["platform"].fillna("Unknown").value_counts()
+                    .rename_axis("Platform")
+                    .reset_index(name="Events")
+                )
+                fig = px.pie(
+                    counts, names="Platform", values="Events",
+                    hole=.58, title="Platform distribution",
+                    color_discrete_sequence=[
+                        "#3268D5","#159A91","#D99018","#7589A5","#947DB9"
+                    ]
+                )
+                st.plotly_chart(chart(fig, 320), width="stretch")
+
+        # Heatmap
+        section("PLATFORM × EVENT HEATMAP")
+        if "platform" in df.columns:
+            heat = pd.crosstab(df["platform"], df["event_type"])
+            fig = px.imshow(
+                heat,
+                text_auto=True,
+                aspect="auto",
+                color_continuous_scale="Blues",
+                title="Event intensity by platform"
+            )
+            st.plotly_chart(chart(fig, 330), width="stretch")
+
+        # Revenue trend
+        section("LIVE PURCHASE REVENUE")
+
+        if "revenue" in df.columns:
+            purchases_df = df[
+                df["event_type"].astype(str) == "purchase"
+            ].copy()
+            purchases_df["revenue"] = pd.to_numeric(
+                purchases_df["revenue"], errors="coerce"
+            ).fillna(0)
+
+            purchases_df = purchases_df.sort_values("_received_at")
+            if not purchases_df.empty:
+                purchases_df["Cumulative revenue"] = (
+                    purchases_df["revenue"].cumsum()
+                )
+                fig = px.area(
+                    purchases_df,
+                    x="_received_at",
+                    y="Cumulative revenue",
+                    title="Cumulative revenue from received purchase events"
+                )
+                fig.update_traces(
+                    line_color="#159A91",
+                    fillcolor="rgba(21,154,145,.15)"
+                )
+                st.plotly_chart(chart(fig, 320), width="stretch")
+            else:
+                st.info("Revenue chart will populate when purchase events arrive.")
+
+        # Funnel
+        section("LIVE CONVERSION FUNNEL")
+        funnel = pd.DataFrame({
+            "Stage": ["Product views", "Add to cart", "Purchases"],
+            "Events": [views, carts, purchases]
+        })
+
+        fig = go.Figure(go.Funnel(
+            y=funnel["Stage"],
+            x=funnel["Events"],
+            textinfo="value+percent initial",
+            marker=dict(color=["#3268D5", "#159A91", "#16845B"])
+        ))
+        fig.update_layout(
+            title="Clickstream conversion journey",
+            height=360,
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            font=dict(family="DM Sans", color="#334155"),
+            margin=dict(l=25, r=25, t=60, b=25)
+        )
+        st.plotly_chart(fig, width="stretch")
+
+        # Incoming messages
+        section("LATEST INCOMING KAFKA MESSAGES")
+
+        columns = [
+            "_received_at", "event_type", "session_id", "user_id",
+            "platform", "device_type", "traffic_source", "revenue",
+            "_partition", "_offset"
+        ]
+        columns = [c for c in columns if c in df.columns]
+
+        display = df[columns].head(50).copy()
+        if "_received_at" in display.columns:
+            display["_received_at"] = display["_received_at"].dt.strftime(
+                "%H:%M:%S UTC"
+            )
+
+        st.dataframe(
+            display,
+            width="stretch",
+            hide_index=True,
+            height=420
+        )
+
+        st.caption(
+            "The live monitor retains up to 1,000 events received during this "
+            "dashboard session. The producer replays simulated historical "
+            "clickstream events, not actual live customer traffic."
+        )
+
+    live_monitor()
+
+
+# ---------------- FOOTER ----------------
+
+st.markdown("---")
+st.markdown(
+    "<div style='text-align:center;color:#718096;font-size:11px;padding:10px;'>"
+    "SMART RETAIL COMMERCE INTELLIGENCE · BIG DATA ENGINEERING<br>"
+    "KAFKA · SPARK STRUCTURED STREAMING · DELTA LAKE · PLOTLY"
+    "</div>",
+    unsafe_allow_html=True
+)

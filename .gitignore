@@ -1,0 +1,71 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+env/
+airflow_venv/
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+airflow/simple_auth_manager_passwords.json.generated
+
+# Data and generated storage
+data/bronze/
+data/silver/
+data/gold/
+data/realtime/
+data/checkpoints/
+data/raw/
+data/processed/
+*.zip
+*.parquet
+
+# CSV files (except dashboard Gold datasets)
+*.csv
+!dashboard/data/gold_monthly_performance.csv
+!dashboard/data/gold_platform_performance.csv
+!dashboard/data/gold_customer_performance.csv
+!dashboard/data/gold_product_performance.csv
+!dashboard/data/gold_traffic_performance.csv
+
+# Kafka and Spark generated files
+jars/
+*.log
+*.checkpoint/
+
+# Airflow
+airflow/logs/
+airflow/airflow.db*
+airflow/airflow.cfg
+airflow/__pycache__/
+
+# Dashboard backups and exports
+dashboard/app_backup.py
+dashboard/app_before_*.py
+dashboard/app_pro_backup_*.py
+dashboard/ecommerce_clickstream_dashboard.pbix
+
+# Reports generated locally
+reports/*.json
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.ipynb_checkpoints/
+
+# Older dashboard and development scripts
+dashboard/app.py
+kafka/producer_databricks_backup.py
+spark/*_demo.py
