@@ -1,6 +1,6 @@
 platform,total_sessions,purchase_sessions,conversion_rate_pct,total_revenue_usd,average_order_value_usd
-Amazon,1596,16,1.0,1948.28,121.77
-Walmart,1028,10,0.97,755.85,75.59
-eBay,978,11,1.12,2816.1,256.01
-Flipkart,789,3,0.38,235.21,78.4
-BestBuy,609,7,1.15,473.87,67.7
+Amazon,32067,293,0.91,46333.52,158.13
+Walmart,20005,172,0.86,26856.05,156.14
+eBay,19823,173,0.87,25457.23,147.15
+Flipkart,16077,56,0.35,10324.86,184.37
+BestBuy,12028,101,0.84,17393.68,172.21

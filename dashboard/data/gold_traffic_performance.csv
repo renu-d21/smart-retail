@@ -1,8 +1,8 @@
 traffic_source,total_sessions,purchase_sessions,conversion_rate_pct,total_revenue_usd,average_order_value_usd
-organic_search,1589,17,1.07,3037.07,178.65
-direct,1053,10,0.95,858.82,85.88
-paid_search,902,7,0.78,1156.54,165.22
-social,718,6,0.84,48.58,8.1
-email,424,5,1.18,985.41,197.08
-referral,225,2,0.89,142.89,71.45
-affiliate,89,0,0.0,0.0,
+organic_search,30824,262,0.85,47379.8,180.84
+direct,22254,185,0.83,29937.04,161.82
+paid_search,17823,138,0.77,21582.13,156.39
+social,14085,105,0.75,12838.71,122.27
+email,7972,48,0.6,6290.09,131.04
+referral,5011,39,0.78,5493.17,140.85
+affiliate,2031,18,0.89,2844.4,158.02

@@ -69,3 +69,13 @@ Thumbs.db
 dashboard/app.py
 kafka/producer_databricks_backup.py
 spark/*_demo.py
+
+# Historical generated data
+data/historical/
+
+# Runtime files
+pids/
+*.pid
+
+# Timestamped dashboard backups
+dashboard/*.backup-*

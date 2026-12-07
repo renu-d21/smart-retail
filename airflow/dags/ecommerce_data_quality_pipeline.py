@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from airflow.sdk import dag, task
 
 
-PROJECT_DIR = Path("/mnt/d/ecommerce-clickstream-analysis")
+PROJECT_DIR = Path("/mnt/d/smart-retail")
 DATA_DIR = PROJECT_DIR / "dashboard" / "data"
 REPORT_DIR = PROJECT_DIR / "reports"
 

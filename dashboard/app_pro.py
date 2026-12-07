@@ -39,7 +39,7 @@ st.markdown("""
     --blue:#3268D5;
     --teal:#159A91;
     --ink:#1C2E43;
-    --muted:#64748B;
+    --muted:#475569;
     --bg:#F3F6FA;
     --line:#E2E8F0;
 }
@@ -82,8 +82,8 @@ h1,h2,h3,h4 {
     box-shadow:0 3px 12px rgba(20,40,63,.035);
 }
 [data-testid="stMetricLabel"] {
-    color:#64748B !important;
-    font-size:12px !important;
+    color:#475569 !important;
+    font-size:14px !important;
     font-weight:700 !important;
 }
 [data-testid="stMetricValue"] {
@@ -138,14 +138,14 @@ div.stButton > button:hover {
 }
 .section {
     font-family:'Manrope',sans-serif;
-    font-size:17px;
+    font-size:18px;
     font-weight:800;
-    color:#1C2E43;
+    color:#14283F;
     margin:23px 0 12px;
 }
 .small-note {
-    color:#64748B;
-    font-size:12px;
+    color:#475569;
+    font-size:13px;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -241,13 +241,8 @@ with st.sidebar:
         "WORKSPACE",
         [
             "Executive Overview",
-            "Platform Analytics",
-            "Customer Intelligence",
-            "Product Intelligence",
-            "Traffic Intelligence",
-            "Live Streaming Monitor",
-            "Data Quality & Pipeline Monitoring",
-            "Pipeline Health Monitor"
+            "Retail Intelligence",
+            "Live Operations"
         ],
         label_visibility="visible"
     )
@@ -353,8 +348,8 @@ if page == "Executive Overview":
     """, unsafe_allow_html=True)
 
     st.caption(
-        "Historical dashboard metrics use a 5,000-session sample from October 2024. "
-        "The wider source dataset contains approximately 5.77 million records."
+        "Historical dashboard metrics use a balanced 100,000-session sample "
+        "spanning January–December 2024, drawn from 2,885,525 available 2024 sessions."
     )
 
 
@@ -416,28 +411,28 @@ def dimension_dashboard(title, description, df, category):
     st.dataframe(df, width="stretch", hide_index=True)
 
 
-if page == "Platform Analytics":
+if page == "Retail Intelligence":
     dimension_dashboard(
         "Platform Performance",
         "Compare engagement, purchase outcomes and revenue across commerce platforms.",
         platform, "platform"
     )
 
-if page == "Customer Intelligence":
+if page == "Retail Intelligence":
     dimension_dashboard(
         "Customer Behaviour",
         "Explore customer segments, archetypes and purchasing patterns.",
         customer, "customer_segment"
     )
 
-if page == "Product Intelligence":
+if page == "Retail Intelligence":
     dimension_dashboard(
         "Product Performance",
         "Analyse category performance and product revenue contribution.",
         product, "product_category_l1"
     )
 
-if page == "Traffic Intelligence":
+if page == "Retail Intelligence":
     dimension_dashboard(
         "Acquisition Channel Analytics",
         "Understand how acquisition sources contribute to engagement and purchases.",
@@ -452,7 +447,7 @@ if page == "Traffic Intelligence":
 # PIPELINE HEALTH MONITOR
 # =========================================================
 
-if page == "Pipeline Health Monitor":
+if page == "Live Operations":
 
     hero(
         "SYSTEM OPERATIONS / 08",
@@ -491,7 +486,7 @@ if page == "Pipeline Health Monitor":
         airflow_ok = check_port(8080)
 
         dashboard_port = next(
-            (port for port in [8503, 8502] if check_port(port)),
+            (port for port in [8501, 8503, 8502] if check_port(port)),
             None
         )
         dashboard_ok = dashboard_port is not None
@@ -590,7 +585,7 @@ if page == "Pipeline Health Monitor":
 # AIRFLOW DATA QUALITY MONITOR
 # =========================================================
 
-if page == "Data Quality & Pipeline Monitoring":
+if page == "Live Operations":
 
     hero(
         "PIPELINE OPERATIONS / 07",
@@ -719,7 +714,7 @@ if page == "Data Quality & Pipeline Monitoring":
 # LIVE KAFKA MONITOR
 # =========================================================
 
-if page == "Live Streaming Monitor":
+if page == "Live Operations":
 
     hero(
         "REAL-TIME OPERATIONS / 06",
@@ -1059,6 +1054,188 @@ if page == "Live Streaming Monitor":
         )
     else:
         live_monitor()
+
+        # SPARK-PROCESSED RETAIL ANALYTICS
+        @st.fragment(run_every="10s")
+        def spark_processed_analytics():
+            import pyarrow.parquet as pq
+
+            section("SPARK PROCESSING & RETAIL INSIGHTS")
+            st.caption(
+                "Processed streaming events from Spark Structured Streaming. "
+                "Metrics below use the latest 60 Parquet output files."
+            )
+
+            parquet_dir = ROOT / "data" / "realtime" / "events_parquet"
+            files = (
+                sorted(
+                    parquet_dir.glob("*.parquet"),
+                    key=lambda path: path.stat().st_mtime,
+                    reverse=True
+                )[:60]
+                if parquet_dir.exists() else []
+            )
+
+            if not files:
+                st.warning("No Spark-processed Parquet files are available yet.")
+                return
+
+            try:
+                processed = pq.read_table(
+                    [str(path) for path in files]
+                ).to_pandas()
+
+                if processed.empty:
+                    st.info("Waiting for Spark to process incoming events.")
+                    return
+
+                if "processed_at" in processed.columns:
+                    processed["processed_at"] = pd.to_datetime(
+                        processed["processed_at"], errors="coerce", utc=True
+                    )
+                    processed = processed.sort_values(
+                        "processed_at", ascending=False
+                    )
+
+                event_types = processed.get(
+                    "event_type", pd.Series(dtype=str)
+                ).astype(str)
+
+                views = int((event_types == "product_view").sum())
+                carts = int((event_types == "add_to_cart").sum())
+                purchases = int((event_types == "purchase").sum())
+
+                purchase_rows = processed[event_types == "purchase"].copy()
+                revenue = (
+                    pd.to_numeric(
+                        purchase_rows["revenue"], errors="coerce"
+                    ).fillna(0).sum()
+                    if "revenue" in purchase_rows.columns else 0
+                )
+
+                sessions = (
+                    processed["session_id"].nunique()
+                    if "session_id" in processed.columns else 0
+                )
+
+                conversion = purchases / sessions * 100 if sessions else 0
+
+                metric_cards([
+                    ("Spark-processed events", f"{len(processed):,}", "Latest 60 output files"),
+                    ("Product views", f"{views:,}", "Processed events"),
+                    ("Add to cart", f"{carts:,}", "Processed events"),
+                    ("Purchases", f"{purchases:,}", "Processed events")
+                ])
+
+                metric_cards([
+                    ("Purchase revenue", money(revenue), "Processed purchase events"),
+                    ("Unique sessions", f"{sessions:,}", "Recent processed window"),
+                    ("Indicative conversion", percent(conversion), "Purchases / unique sessions"),
+                    ("Parquet files read", f"{len(files):,}", "Most recent output files")
+                ])
+
+                st.caption(
+                    "Conversion is an indicative event-window ratio, not a "
+                    "session-level funnel conversion rate."
+                )
+
+                left, right = st.columns(2)
+
+                with left:
+                    counts = (
+                        event_types.value_counts()
+                        .rename_axis("Event type")
+                        .reset_index(name="Processed events")
+                    )
+                    fig = px.bar(
+                        counts,
+                        x="Event type",
+                        y="Processed events",
+                        color="Event type",
+                        title="Spark-processed event distribution",
+                        color_discrete_map={
+                            "product_view": "#3268D5",
+                            "add_to_cart": "#D99018",
+                            "purchase": "#159A91"
+                        }
+                    )
+                    fig.update_layout(showlegend=False)
+                    st.plotly_chart(chart(fig, 320), width="stretch")
+
+                with right:
+                    if "platform" in processed.columns:
+                        platform_counts = (
+                            processed["platform"].fillna("Unknown")
+                            .value_counts()
+                            .rename_axis("Platform")
+                            .reset_index(name="Processed events")
+                        )
+                        fig = px.pie(
+                            platform_counts,
+                            names="Platform",
+                            values="Processed events",
+                            hole=0.58,
+                            title="Processed events by platform"
+                        )
+                        st.plotly_chart(chart(fig, 320), width="stretch")
+
+                if "processed_at" in processed.columns:
+                    timeline = processed.dropna(
+                        subset=["processed_at"]
+                    ).copy()
+
+                    if not timeline.empty:
+                        timeline["_minute"] = timeline[
+                            "processed_at"
+                        ].dt.floor("min")
+
+                        timeline = (
+                            timeline.groupby("_minute")
+                            .size()
+                            .reset_index(name="Processed events")
+                        )
+
+                        fig = px.line(
+                            timeline,
+                            x="_minute",
+                            y="Processed events",
+                            markers=True,
+                            title="Spark processing activity by minute"
+                        )
+                        st.plotly_chart(chart(fig, 320), width="stretch")
+
+                        latest_time = processed["processed_at"].max()
+                        if pd.notna(latest_time):
+                            st.caption(
+                                "Latest Spark processing timestamp (UTC): "
+                                + latest_time.strftime("%Y-%m-%d %H:%M:%S")
+                            )
+
+                section("LATEST SPARK-PROCESSED RECORDS")
+                display_columns = [
+                    "processed_at", "event_type", "session_id",
+                    "platform", "device_type", "traffic_source", "revenue"
+                ]
+                display_columns = [
+                    col for col in display_columns if col in processed.columns
+                ]
+                st.dataframe(
+                    processed[display_columns].head(25),
+                    width="stretch",
+                    hide_index=True
+                )
+
+                st.caption(
+                    "The producer replays simulated historical 2024 clickstream "
+                    "data. These are processed demonstration events, not actual "
+                    "live customer transactions."
+                )
+
+            except Exception as exc:
+                st.error("Unable to read Spark-processed Parquet data.")
+                st.code(str(exc))
+
+        spark_processed_analytics()
 
 
 # ---------------- FOOTER ----------------
