@@ -75,6 +75,19 @@ show_status() {
     done
 }
 
+wait_for_kafka() {
+    echo "Waiting for Kafka broker to become ready..."
+    for attempt in {1..60}; do
+        if "$KAFKA_HOME/bin/kafka-topics.sh" --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then
+            echo "Kafka is ready!"
+            return 0
+        fi
+        sleep 2
+    done
+    echo "ERROR: Kafka did not become ready within 120 seconds."
+    return 1
+}
+
 case "$1" in
     start-kafka)
         start_service kafka \
@@ -103,9 +116,9 @@ case "$1" in
 
     start-all)
         "$0" start-kafka
-        sleep 8
+        wait_for_kafka || exit 1
         "$0" start-spark
-        sleep 5
+        sleep 10
         "$0" start-producer
         "$0" start-airflow
         "$0" start-dashboard
