@@ -2,6 +2,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import json
 import socket
+import uuid
 
 import pandas as pd
 import plotly.express as px
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "dashboard" / "data"
 
 st.set_page_config(
-    page_title="Smart Retail | Commerce Intelligence",
+    page_title="Smart Retail | E-commerce Intelligence",
     page_icon="◈",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -230,7 +231,7 @@ with st.sidebar:
       <div style="font-family:Manrope;font-size:30px;font-weight:800;
       color:white;margin-top:6px;">SMART RETAIL<span style="color:#53B8C3">.</span></div>
       <div style="font-size:10px;color:#B8C8D8;letter-spacing:1px;">
-      COMMERCE INTELLIGENCE
+      E-COMMERCE INTELLIGENCE
       </div>
     </div>
     """, unsafe_allow_html=True)
@@ -240,11 +241,13 @@ with st.sidebar:
     page = st.radio(
         "WORKSPACE",
         [
-            "Executive Overview",
-            "Retail Intelligence",
-            "Live Operations"
+            "Overview",
+            "Live Dashboard",
+            "Business Insights",
+            "Pipeline Monitoring"
         ],
-        label_visibility="visible"
+        label_visibility="visible",
+        index=1
     )
 
     st.divider()
@@ -278,11 +281,11 @@ with st.sidebar:
 # EXECUTIVE OVERVIEW
 # =========================================================
 
-if page == "Executive Overview":
+if page == "Overview":
 
     hero(
         "EXECUTIVE DASHBOARD / 01",
-        "Commerce Intelligence Overview",
+        "E-commerce Intelligence Overview",
         "Historical clickstream analytics and a real-time Big Data processing platform."
     )
 
@@ -297,7 +300,7 @@ if page == "Executive Overview":
     else:
         st.warning("Historical monthly performance data is unavailable.")
 
-    section("COMMERCE PLATFORM PERFORMANCE")
+    section("E-COMMERCE PLATFORM PERFORMANCE")
 
     if not platform.empty:
         left, right = st.columns(2)
@@ -411,28 +414,28 @@ def dimension_dashboard(title, description, df, category):
     st.dataframe(df, width="stretch", hide_index=True)
 
 
-if page == "Retail Intelligence":
+if page == "Platform Analytics":
     dimension_dashboard(
         "Platform Performance",
-        "Compare engagement, purchase outcomes and revenue across commerce platforms.",
+        "Compare engagement, purchase outcomes and revenue across e-commerce platforms.",
         platform, "platform"
     )
 
-if page == "Retail Intelligence":
+if page == "Customer Analytics":
     dimension_dashboard(
         "Customer Behaviour",
         "Explore customer segments, archetypes and purchasing patterns.",
         customer, "customer_segment"
     )
 
-if page == "Retail Intelligence":
+if page == "Product Analytics":
     dimension_dashboard(
         "Product Performance",
         "Analyse category performance and product revenue contribution.",
         product, "product_category_l1"
     )
 
-if page == "Retail Intelligence":
+if page == "Traffic Analytics":
     dimension_dashboard(
         "Acquisition Channel Analytics",
         "Understand how acquisition sources contribute to engagement and purchases.",
@@ -447,7 +450,7 @@ if page == "Retail Intelligence":
 # PIPELINE HEALTH MONITOR
 # =========================================================
 
-if page == "Live Operations":
+if page == "Pipeline Monitoring":
 
     hero(
         "SYSTEM OPERATIONS / 08",
@@ -585,7 +588,7 @@ if page == "Live Operations":
 # AIRFLOW DATA QUALITY MONITOR
 # =========================================================
 
-if page == "Live Operations":
+if page == "Pipeline Monitoring":
 
     hero(
         "PIPELINE OPERATIONS / 07",
@@ -714,301 +717,367 @@ if page == "Live Operations":
 # LIVE KAFKA MONITOR
 # =========================================================
 
-if page == "Live Operations":
+if page == "Live Dashboard":
 
     hero(
         "REAL-TIME OPERATIONS / 06",
         "Live Streaming Monitor",
-        "Inspect incoming Kafka messages and analyse the event stream as it arrives."
+        "Continuous Kafka events, real-time retail analytics and Spark processing."
     )
 
-    @st.cache_resource
-    def kafka_consumer():
-        from kafka import KafkaConsumer
-        return KafkaConsumer(
-            "ecommerce-sessions-realtime",
-            bootstrap_servers=["localhost:9092"],
-            group_id="nexus-pro-dashboard",
-            auto_offset_reset="latest",
-            enable_auto_commit=False,
-            consumer_timeout_ms=100,
-            request_timeout_ms=4000,
-            bootstrap_timeout_ms=4000,
-            value_deserializer=lambda x: json.loads(x.decode("utf-8"))
-        )
+    # Each browser session gets its own Kafka consumer.
+    import uuid
 
-    if "nexus_events" not in st.session_state:
-        st.session_state.nexus_events = []
+    if "smart_retail_events" not in st.session_state:
+        st.session_state.smart_retail_events = []
 
-    if "nexus_total" not in st.session_state:
-        st.session_state.nexus_total = 0
+    if "smart_retail_total" not in st.session_state:
+        st.session_state.smart_retail_total = 0
 
-    if "nexus_start" not in st.session_state:
-        st.session_state.nexus_start = datetime.now(timezone.utc)
+    if "smart_retail_start" not in st.session_state:
+        st.session_state.smart_retail_start = datetime.now(timezone.utc)
 
-    if "nexus_last_received" not in st.session_state:
-        st.session_state.nexus_last_received = None
+    if "smart_retail_last_received" not in st.session_state:
+        st.session_state.smart_retail_last_received = None
+
+    if "smart_retail_consumer" not in st.session_state:
+        st.session_state.smart_retail_consumer = None
+
+    if "smart_retail_new_count" not in st.session_state:
+        st.session_state.smart_retail_new_count = 0
+
+    def get_kafka_consumer():
+        consumer = st.session_state.smart_retail_consumer
+
+        if consumer is None:
+            from kafka import KafkaConsumer
+            consumer = KafkaConsumer(
+                "ecommerce-sessions-realtime",
+                bootstrap_servers=["localhost:9092"],
+                group_id="smart-retail-dashboard-" + uuid.uuid4().hex[:10],
+                auto_offset_reset="latest",
+                enable_auto_commit=False,
+                request_timeout_ms=5000,
+                bootstrap_timeout_ms=5000,
+                value_deserializer=lambda x: json.loads(x.decode("utf-8"))
+            )
+            st.session_state.smart_retail_consumer = consumer
+
+        return consumer
 
     @st.fragment(run_every="1s")
     def live_monitor():
-
         incoming = []
 
         try:
-            consumer = kafka_consumer()
-            batches = consumer.poll(timeout_ms=250, max_records=250)
+            consumer = get_kafka_consumer()
+            batches = consumer.poll(timeout_ms=300, max_records=500)
 
             for records in batches.values():
                 for record in records:
                     event = record.value
+                    if not isinstance(event, dict):
+                        continue
+
                     event["_received_at"] = datetime.now(timezone.utc)
                     event["_partition"] = record.partition
                     event["_offset"] = record.offset
                     incoming.append(event)
 
         except Exception as exc:
-            st.error("Kafka broker connection failed.")
+            consumer = st.session_state.get("smart_retail_consumer")
+            if consumer is not None:
+                try:
+                    consumer.close(autocommit=False)
+                except Exception:
+                    pass
+
+            st.session_state.smart_retail_consumer = None
+            st.error("Kafka connection or message-reading error.")
             st.code(str(exc))
-            st.info(
-                "Start the Kafka broker at localhost:9092, then refresh this page."
-            )
+            st.info("Check that the Kafka broker is running on localhost:9092.")
             return
 
         if incoming:
-            st.session_state.nexus_events = (
-                incoming + st.session_state.nexus_events
+            st.session_state.smart_retail_events = (
+                incoming + st.session_state.smart_retail_events
             )[:1000]
-            st.session_state.nexus_total += len(incoming)
-            st.session_state.nexus_last_received = datetime.now(timezone.utc)
+            st.session_state.smart_retail_total += len(incoming)
+            st.session_state.smart_retail_last_received = datetime.now(timezone.utc)
 
-        events = st.session_state.nexus_events
-        df = pd.DataFrame(events) if events else pd.DataFrame()
+        st.session_state.smart_retail_new_count = len(incoming)
 
-        last = st.session_state.nexus_last_received
-        seconds_old = (
-            (datetime.now(timezone.utc) - last).total_seconds()
-            if last else None
-        )
-        live = seconds_old is not None and seconds_old < 10
-
-        status = "LIVE · EVENTS ARRIVING" if live else "CONNECTED · WAITING FOR EVENTS"
-        status_color = "#16845B" if live else "#D99018"
-
-        st.markdown(f"""
-        <div style="background:white;border:1px solid #E2E8F0;
-        border-radius:13px;padding:17px 20px;margin-bottom:17px;
-        display:flex;justify-content:space-between;align-items:center;
-        flex-wrap:wrap;gap:10px;">
-          <div>
-            <div style="font-size:10px;color:#64748B;font-weight:800;
-            letter-spacing:1.4px;">KAFKA TOPIC</div>
-            <div style="font-size:17px;font-weight:800;color:#14283F;
-            margin-top:4px;">ecommerce-sessions-realtime</div>
-            <div style="font-size:11px;color:#64748B;">localhost:9092</div>
-          </div>
-          <div style="background:{status_color};color:white;
-          padding:10px 15px;border-radius:30px;font-size:11px;
-          font-weight:800;">● {status}</div>
-        </div>
-        """, unsafe_allow_html=True)
-
-        if df.empty:
+        events = st.session_state.smart_retail_events
+        if not events:
+            st.markdown("### Waiting for the first Kafka events")
+            st.info("The monitor is connected and polling the Kafka topic.")
             metric_cards([
                 ("Events received", "0", "This dashboard session"),
-                ("New this refresh", "0", "Latest polling cycle"),
-                ("Purchases", "0", "Received purchase events"),
-                ("Revenue", "$0.00", "Received purchase revenue")
+                ("Events in last 60 sec", "0", "Rolling activity"),
+                ("Purchases", "0", "Current retained event window"),
+                ("Revenue", "$0.00", "Current retained event window")
             ])
-            st.warning(
-                "No new messages have arrived since this dashboard consumer started. "
-                "The monitor is listening for incoming Kafka events."
-            )
-            st.markdown("""
-            <div style="background:white;border:1px dashed #B8C8D8;
-            border-radius:14px;padding:40px;text-align:center;">
-              <div style="font-size:34px;color:#3268D5;">◉</div>
-              <div style="font-size:19px;font-weight:800;color:#14283F;">
-              Waiting for incoming events</div>
-              <div style="font-size:13px;color:#64748B;margin-top:7px;">
-              New messages will appear automatically when the producer sends them.
-              </div>
-            </div>
-            """, unsafe_allow_html=True)
             return
 
-        event_types = df.get("event_type", pd.Series(dtype=str)).astype(str)
-        views = int((event_types == "product_view").sum())
-        carts = int((event_types == "add_to_cart").sum())
-        purchases = int((event_types == "purchase").sum())
+        df = pd.DataFrame(events)
+        df["_received_at"] = pd.to_datetime(
+            df["_received_at"], utc=True, errors="coerce"
+        )
+        df = df.dropna(subset=["_received_at"])
 
-        revenue = (
-            pd.to_numeric(df["revenue"], errors="coerce").fillna(0).sum()
-            if "revenue" in df.columns else 0
+        now = datetime.now(timezone.utc)
+        recent = df[df["_received_at"] >= pd.Timestamp(now) - pd.Timedelta(seconds=60)]
+        recent_5m = df[df["_received_at"] >= pd.Timestamp(now) - pd.Timedelta(minutes=5)]
+
+        last = st.session_state.smart_retail_last_received
+        seconds_old = (now - last).total_seconds() if last else None
+        live = seconds_old is not None and seconds_old < 10
+
+        status = "LIVE · RECEIVING EVENTS" if live else "CONNECTED · WAITING"
+        status_color = "#16845B" if live else "#D99018"
+
+        st.markdown(
+            f"""
+            <div style="background:white;border:1px solid #E2E8F0;
+            border-radius:13px;padding:17px 20px;margin-bottom:17px;
+            display:flex;justify-content:space-between;align-items:center;
+            flex-wrap:wrap;gap:10px;">
+              <div>
+                <div style="font-size:10px;color:#64748B;font-weight:800;
+                letter-spacing:1.4px;">LIVE KAFKA TOPIC</div>
+                <div style="font-size:17px;font-weight:800;color:#14283F;
+                margin-top:4px;">ecommerce-sessions-realtime</div>
+                <div style="font-size:11px;color:#64748B;">
+                Broker · localhost:9092 · Refresh · 1 second</div>
+              </div>
+              <div style="background:{status_color};color:white;
+              padding:10px 15px;border-radius:30px;font-size:11px;
+              font-weight:800;">● {status}</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+        types = df.get("event_type", pd.Series("", index=df.index)).astype(str)
+        recent_types = recent.get(
+            "event_type", pd.Series("", index=recent.index)
+        ).astype(str)
+
+        views = int((types == "product_view").sum())
+        carts = int((types == "add_to_cart").sum())
+        purchases = int((types == "purchase").sum())
+
+        recent_views = int((recent_types == "product_view").sum())
+        recent_carts = int((recent_types == "add_to_cart").sum())
+        recent_purchases = int((recent_types == "purchase").sum())
+
+        revenue_values = pd.to_numeric(
+            df.get("revenue", pd.Series(0, index=df.index)),
+            errors="coerce"
+        ).fillna(0)
+
+        purchase_mask = types == "purchase"
+        revenue = float(revenue_values[purchase_mask].sum())
+
+        recent_purchase_mask = recent_types == "purchase"
+        recent_revenue_values = pd.to_numeric(
+            recent.get("revenue", pd.Series(0, index=recent.index)),
+            errors="coerce"
+        ).fillna(0)
+        recent_revenue = float(
+            recent_revenue_values[recent_purchase_mask].sum()
         )
 
         sessions = (
-            df["session_id"].nunique()
+            int(df["session_id"].nunique())
             if "session_id" in df.columns else 0
         )
-        conversion = purchases / sessions * 100 if sessions else 0
 
-        elapsed = max(
-            (datetime.now(timezone.utc) - st.session_state.nexus_start).total_seconds(),
-            1
+        rolling_rate = len(recent)
+        average_rate = (
+            st.session_state.smart_retail_total
+            / max((now - st.session_state.smart_retail_start).total_seconds(), 1)
+            * 60
         )
-        rate = st.session_state.nexus_total / elapsed * 60
 
+        st.markdown("### Live performance")
         metric_cards([
-            ("Total events received", f"{st.session_state.nexus_total:,}", "This dashboard session"),
-            ("Events per minute", f"{rate:.1f}", "Average since monitor started"),
-            ("Purchase events", f"{purchases:,}", "Retained event window"),
-            ("Purchase revenue", money(revenue), "Retained event window")
+            ("Total events received", f"{st.session_state.smart_retail_total:,}",
+             "All events received in this dashboard session"),
+            ("Events / minute", f"{rolling_rate:,}",
+             "Rolling 60-second event count"),
+            ("Purchases", f"{recent_purchases:,}",
+             "Purchase events in the last 60 seconds"),
+            ("Revenue", money(recent_revenue),
+             "Purchase revenue in the last 60 seconds")
         ])
 
-        metric_cards([
-            ("Product views", f"{views:,}", "Retained event window"),
-            ("Add to cart", f"{carts:,}", "Retained event window"),
-            ("Unique sessions", f"{sessions:,}", "Retained event window"),
-            ("Session conversion", percent(conversion), "Purchases / unique sessions")
-        ])
+        with st.expander("Additional live metrics", expanded=False):
+            metric_cards([
+                ("Product views", f"{recent_views:,}", "Last 60 seconds"),
+                ("Add to cart", f"{recent_carts:,}", "Last 60 seconds"),
+                ("Unique sessions", f"{sessions:,}", "Retained event window"),
+                ("Average events / min", f"{average_rate:.1f}",
+                 "Average since this monitor started")
+            ])
 
         if incoming:
             st.success(f"{len(incoming)} new event(s) received in this refresh.")
         else:
-            st.info("Listening for the next Kafka message. Monitor refreshes every second.")
+            st.caption("No new message in this polling cycle. The monitor continues refreshing.")
 
-        # Event velocity
-        section("LIVE EVENT VELOCITY")
+        # Rolling event velocity
+        section("LIVE EVENT VELOCITY · LAST 60 SECONDS")
 
-        velocity = df.copy()
-        velocity["_time"] = pd.to_datetime(
-            velocity["_received_at"], utc=True, errors="coerce"
+        timeline = df.copy()
+        timeline["_bucket"] = timeline["_received_at"].dt.floor("5s")
+        velocity = timeline.groupby("_bucket").size().rename("Events")
+
+        bucket_end = pd.Timestamp(now).floor("5s")
+        bucket_index = pd.date_range(
+            end=bucket_end, periods=12, freq="5s", tz="UTC"
         )
-        velocity = velocity.dropna(subset=["_time"]).sort_values("_time")
+        velocity = velocity.reindex(bucket_index, fill_value=0)
+        velocity_df = velocity.rename_axis("Time").reset_index()
 
-        if not velocity.empty:
-            velocity["_bucket"] = velocity["_time"].dt.floor("5s")
-            velocity_chart = (
-                velocity.groupby("_bucket").size()
-                .reset_index(name="Events")
-            )
+        fig = px.area(
+            velocity_df, x="Time", y="Events",
+            title="Incoming events · refreshed every second"
+        )
+        fig.update_traces(
+            line_color="#3268D5",
+            fillcolor="rgba(50,104,213,0.13)"
+        )
+        st.plotly_chart(chart(fig, 330), width="stretch")
 
-            fig = px.line(
-                velocity_chart,
-                x="_bucket", y="Events",
-                markers=True,
-                title="Incoming Kafka messages · 5-second intervals"
-            )
-            fig.update_traces(line=dict(color="#3268D5", width=3))
-            st.plotly_chart(chart(fig, 330), width="stretch")
+        with st.expander("Detailed live analytics and business insights", expanded=False):
+            # Event and platform mix
+            section("CUSTOMER ACTIVITY & PLATFORM MIX")
+            left, right = st.columns(2)
 
-        # Event type and platform
-        section("STREAMING EVENT ANALYSIS")
-        left, right = st.columns(2)
-
-        with left:
-            counts = (
-                df["event_type"].value_counts()
-                .rename_axis("Event type")
-                .reset_index(name="Events")
-            )
-            fig = px.bar(
-                counts, x="Event type", y="Events",
-                color="Event type",
-                color_discrete_map={
-                    "product_view": "#3268D5",
-                    "add_to_cart": "#D99018",
-                    "purchase": "#159A91"
-                },
-                title="Event type distribution"
-            )
-            fig.update_layout(showlegend=False)
-            st.plotly_chart(chart(fig, 320), width="stretch")
-
-        with right:
-            if "platform" in df.columns:
-                counts = (
-                    df["platform"].fillna("Unknown").value_counts()
-                    .rename_axis("Platform")
+            with left:
+                event_counts = (
+                    recent_types.value_counts()
+                    .rename_axis("Event type")
                     .reset_index(name="Events")
                 )
-                fig = px.pie(
-                    counts, names="Platform", values="Events",
-                    hole=.58, title="Platform distribution",
-                    color_discrete_sequence=[
-                        "#3268D5","#159A91","#D99018","#7589A5","#947DB9"
-                    ]
-                )
-                st.plotly_chart(chart(fig, 320), width="stretch")
+                if not event_counts.empty:
+                    fig = px.bar(
+                        event_counts, x="Event type", y="Events",
+                        color="Event type",
+                        color_discrete_map={
+                            "product_view": "#3268D5",
+                            "add_to_cart": "#D99018",
+                            "purchase": "#159A91"
+                        },
+                        title="Event mix · last 60 seconds"
+                    )
+                    fig.update_layout(showlegend=False)
+                    st.plotly_chart(chart(fig, 320), width="stretch")
+                else:
+                    st.info("Event activity will appear here.")
 
-        # Heatmap
-        section("PLATFORM × EVENT HEATMAP")
-        if "platform" in df.columns:
-            heat = pd.crosstab(df["platform"], df["event_type"])
-            fig = px.imshow(
-                heat,
-                text_auto=True,
-                aspect="auto",
-                color_continuous_scale="Blues",
-                title="Event intensity by platform"
-            )
-            st.plotly_chart(chart(fig, 330), width="stretch")
+            with right:
+                if "platform" in recent.columns and not recent.empty:
+                    platform_counts = (
+                        recent["platform"].fillna("Unknown").value_counts()
+                        .rename_axis("Platform")
+                        .reset_index(name="Events")
+                    )
+                    fig = px.pie(
+                        platform_counts, names="Platform", values="Events",
+                        hole=0.58, title="Platform traffic · last 60 seconds",
+                        color_discrete_sequence=[
+                            "#3268D5", "#159A91", "#D99018", "#7589A5", "#947DB9"
+                        ]
+                    )
+                    st.plotly_chart(chart(fig, 320), width="stretch")
 
-        # Revenue trend
-        section("LIVE PURCHASE REVENUE")
+            # Revenue by time interval
+            section("LIVE REVENUE TREND")
 
-        if "revenue" in df.columns:
-            purchases_df = df[
-                df["event_type"].astype(str) == "purchase"
-            ].copy()
-            purchases_df["revenue"] = pd.to_numeric(
-                purchases_df["revenue"], errors="coerce"
-            ).fillna(0)
-
-            purchases_df = purchases_df.sort_values("_received_at")
-            if not purchases_df.empty:
-                purchases_df["Cumulative revenue"] = (
-                    purchases_df["revenue"].cumsum()
+            purchase_events = df[types == "purchase"].copy()
+            if not purchase_events.empty and "revenue" in purchase_events.columns:
+                purchase_events["revenue"] = pd.to_numeric(
+                    purchase_events["revenue"], errors="coerce"
+                ).fillna(0)
+                purchase_events["_interval"] = (
+                    purchase_events["_received_at"].dt.floor("10s")
                 )
-                fig = px.area(
-                    purchases_df,
-                    x="_received_at",
-                    y="Cumulative revenue",
-                    title="Cumulative revenue from received purchase events"
+                revenue_trend = (
+                    purchase_events.groupby("_interval")["revenue"]
+                    .sum().reset_index()
                 )
-                fig.update_traces(
-                    line_color="#159A91",
-                    fillcolor="rgba(21,154,145,.15)"
+                fig = px.bar(
+                    revenue_trend, x="_interval", y="revenue",
+                    title="Purchase revenue · 10-second intervals"
                 )
+                fig.update_traces(marker_color="#159A91")
+                fig.update_layout(yaxis_title="Revenue")
                 st.plotly_chart(chart(fig, 320), width="stretch")
             else:
-                st.info("Revenue chart will populate when purchase events arrive.")
+                st.info("Revenue activity will appear when purchase events arrive.")
 
-        # Funnel
-        section("LIVE CONVERSION FUNNEL")
-        funnel = pd.DataFrame({
-            "Stage": ["Product views", "Add to cart", "Purchases"],
-            "Events": [views, carts, purchases]
-        })
+            # Dynamic business interpretation
+            section("LIVE BUSINESS ANALYSIS")
 
-        fig = go.Figure(go.Funnel(
-            y=funnel["Stage"],
-            x=funnel["Events"],
-            textinfo="value+percent initial",
-            marker=dict(color=["#3268D5", "#159A91", "#16845B"])
-        ))
-        fig.update_layout(
-            title="Clickstream conversion journey",
-            height=360,
-            paper_bgcolor="white",
-            plot_bgcolor="white",
-            font=dict(family="DM Sans", color="#334155"),
-            margin=dict(l=25, r=25, t=60, b=25)
-        )
-        st.plotly_chart(fig, width="stretch")
+            insight_left, insight_right = st.columns(2)
 
-        # Incoming messages
-        section("LATEST INCOMING KAFKA MESSAGES")
+            with insight_left:
+                if recent_views:
+                    cart_view = recent_carts / recent_views * 100
+                    st.metric("Cart events vs view events", f"{cart_view:.1f}%")
+                    st.caption(
+                        f"{recent_carts:,} cart events compared with "
+                        f"{recent_views:,} product views in the last minute. "
+                        "This is an event-count ratio, not session conversion."
+                    )
+                else:
+                    st.metric("Cart events vs view events", "N/A")
+                    st.caption("Waiting for product-view activity.")
+
+            with insight_right:
+                if recent_purchases:
+                    avg_value = recent_revenue / recent_purchases
+                    st.metric("Average revenue per purchase event", money(avg_value))
+                    st.caption(
+                        f"Based on {recent_purchases:,} purchase events "
+                        "received during the last minute."
+                    )
+                else:
+                    st.metric("Average revenue per purchase event", "N/A")
+                    st.caption("No purchase events received in the last minute.")
+
+            if not recent.empty:
+                if "platform" in recent.columns:
+                    top_platform = recent["platform"].fillna("Unknown").value_counts()
+                    if not top_platform.empty:
+                        st.info(
+                            f"**Traffic leader:** {top_platform.index[0]} currently "
+                            f"has the most events in the last minute "
+                            f"({int(top_platform.iloc[0]):,}). This measures event "
+                            "volume, not platform conversion or profitability."
+                        )
+
+                if recent_purchases:
+                    st.success(
+                        f"**Sales activity:** {recent_purchases:,} purchase event(s) "
+                        f"and {money(recent_revenue)} in purchase revenue were "
+                        "received in the last 60 seconds."
+                    )
+                elif recent_carts:
+                    st.warning(
+                        "**Checkout watch:** Cart activity is present, but no "
+                        "purchase event was received in the last 60 seconds."
+                    )
+                else:
+                    st.info(
+                        "**Engagement watch:** The current window has no cart or "
+                        "purchase events yet. Continue monitoring as traffic arrives."
+                    )
+
+        # Latest records
+        section("LATEST KAFKA EVENTS")
 
         columns = [
             "_received_at", "event_type", "session_id", "user_id",
@@ -1016,24 +1085,21 @@ if page == "Live Operations":
             "_partition", "_offset"
         ]
         columns = [c for c in columns if c in df.columns]
+        display = df[columns].head(30).copy()
 
-        display = df[columns].head(50).copy()
         if "_received_at" in display.columns:
             display["_received_at"] = display["_received_at"].dt.strftime(
                 "%H:%M:%S UTC"
             )
 
         st.dataframe(
-            display,
-            width="stretch",
-            hide_index=True,
-            height=420
+            display, width="stretch", hide_index=True, height=390
         )
 
         st.caption(
-            "The live monitor retains up to 1,000 events received during this "
-            "dashboard session. The producer replays simulated historical "
-            "clickstream events, not actual live customer traffic."
+            "Live figures use events received during this dashboard session. "
+            "The producer continuously replays simulated historical clickstream "
+            "records; this is not actual live customer traffic."
         )
 
     if IS_CLOUD:
@@ -1063,10 +1129,10 @@ if page == "Live Operations":
             section("SPARK PROCESSING & RETAIL INSIGHTS")
             st.caption(
                 "Processed streaming events from Spark Structured Streaming. "
-                "Metrics below use the latest 60 Parquet output files."
+                "Metrics below use the latest 60 committed Delta Lake data files."
             )
 
-            parquet_dir = ROOT / "data" / "realtime" / "events_parquet"
+            parquet_dir = ROOT / "data" / "realtime" / "events_delta"
             files = (
                 sorted(
                     parquet_dir.glob("*.parquet"),
@@ -1130,14 +1196,75 @@ if page == "Live Operations":
                 metric_cards([
                     ("Purchase revenue", money(revenue), "Processed purchase events"),
                     ("Unique sessions", f"{sessions:,}", "Recent processed window"),
-                    ("Indicative conversion", percent(conversion), "Purchases / unique sessions"),
-                    ("Parquet files read", f"{len(files):,}", "Most recent output files")
+                    ("Purchase/session ratio", percent(conversion), "Indicative event-window ratio"),
+                    ("Delta data files read", f"{len(files):,}", "Most recent committed files")
                 ])
 
                 st.caption(
                     "Conversion is an indicative event-window ratio, not a "
                     "session-level funnel conversion rate."
                 )
+
+                # Dynamic business insights from the processed event window
+                section("BUSINESS INSIGHTS & RECOMMENDATIONS")
+
+                insights = []
+
+                if purchases:
+                    avg_order_value = revenue / purchases
+                    insights.append(
+                        f"**Purchase value:** {purchases:,} purchase events "
+                        f"generated {money(revenue)} in recorded revenue. "
+                        f"Average revenue per purchase event: "
+                        f"{money(avg_order_value)}."
+                    )
+                else:
+                    insights.append(
+                        "**Purchase activity:** No purchase events appear in "
+                        "this processed window. Continue monitoring before "
+                        "drawing conclusions about sales performance."
+                    )
+
+                if views:
+                    cart_view_ratio = carts / views * 100
+                    insights.append(
+                        f"**Shopping engagement:** Cart events equal "
+                        f"{cart_view_ratio:.1f}% of product-view events "
+                        f"({carts:,} cart events vs {views:,} views). "
+                        "This is an event-count comparison, not a "
+                        "session-level conversion rate."
+                    )
+
+                if not purchase_rows.empty and "platform" in purchase_rows.columns:
+                    platform_sales = (
+                        purchase_rows["platform"].fillna("Unknown")
+                        .value_counts()
+                    )
+                    top_platform = platform_sales.index[0]
+                    insights.append(
+                        f"**Platform activity:** {top_platform} has the "
+                        f"highest purchase-event count in this window "
+                        f"({int(platform_sales.iloc[0]):,}). Compare this "
+                        "with platform traffic volume before judging "
+                        "relative performance."
+                    )
+
+                if carts and not purchases:
+                    insights.append(
+                        "**Suggested action:** Review checkout performance "
+                        "and continue observing incoming purchase events. "
+                        "The current event window alone cannot establish "
+                        "cart abandonment."
+                    )
+                elif purchases and views:
+                    insights.append(
+                        "**Suggested action:** Compare platform-level "
+                        "purchase activity with traffic and cart events "
+                        "to identify where deeper investigation may help."
+                    )
+
+                for insight in insights:
+                    st.markdown(f"- {insight}")
 
                 left, right = st.columns(2)
 
@@ -1232,10 +1359,254 @@ if page == "Live Operations":
                 )
 
             except Exception as exc:
-                st.error("Unable to read Spark-processed Parquet data.")
+                st.error("Unable to read Spark-processed Delta Lake data.")
                 st.code(str(exc))
 
         spark_processed_analytics()
+
+
+
+# =========================================================
+# BUSINESS INSIGHTS
+# =========================================================
+
+if page == "Business Insights":
+
+    hero(
+        "BUSINESS INTELLIGENCE / 04",
+        "Business Insights",
+        "Key findings and business opportunities identified from historical e-commerce data."
+    )
+
+    if platform.empty:
+        st.warning("Historical platform data is unavailable.")
+    else:
+        p = platform.copy()
+        p["Sessions"] = num(p, "total_sessions")
+        p["Purchases"] = num(p, "purchase_sessions")
+        p["Revenue"] = num(p, "total_revenue_usd")
+        p["Conversion"] = num(p, "conversion_rate_pct")
+
+        total_sessions = p["Sessions"].sum()
+        total_purchases = p["Purchases"].sum()
+        total_revenue = p["Revenue"].sum()
+
+        overall_conversion = (
+            total_purchases / total_sessions * 100
+            if total_sessions else 0
+        )
+
+        metric_cards([
+            ("Total sessions", f"{total_sessions:,.0f}", "Historical dataset"),
+            ("Purchase sessions", f"{total_purchases:,.0f}", "Historical dataset"),
+            ("Revenue", money(total_revenue), "Recorded revenue"),
+            ("Overall conversion", f"{overall_conversion:.2f}%", "Purchase sessions / sessions")
+        ])
+
+        st.divider()
+        st.markdown("### Business Performance Intelligence")
+        st.caption("Revenue distribution, platform efficiency and customer purchasing behaviour.")
+
+        navy = "#14283F"
+        blue = "#3268D5"
+        teal = "#159A91"
+        muted = "#64748B"
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            revenue_fig = px.pie(
+                p[p["Revenue"] > 0],
+                names="platform",
+                values="Revenue",
+                hole=0.70,
+                title="Revenue Contribution by Platform",
+                color_discrete_sequence=[navy, blue, teal, "#7C91B8", "#B5C5D8"]
+            )
+            revenue_fig.update_traces(
+                textposition="inside",
+                textinfo="percent",
+                hole=0.70,
+                marker=dict(line=dict(color="white", width=3)),
+                hovertemplate="<b>%{label}</b><br>Revenue: $%{value:,.2f}<br>Share: %{percent}<extra></extra>"
+            )
+            revenue_fig.update_layout(
+                height=360,
+                showlegend=True,
+                legend=dict(orientation="h", y=-0.12),
+                margin=dict(t=55, b=35, l=15, r=15)
+            )
+            st.plotly_chart(chart(revenue_fig, 360), width="stretch")
+
+        with col2:
+            bubble_fig = px.scatter(
+                p,
+                x="Conversion",
+                y="Sessions",
+                size="Revenue",
+                color="platform",
+                text="platform",
+                title="Platform Efficiency Map",
+                labels={
+                    "Conversion": "Conversion Rate (%)",
+                    "Sessions": "Total Sessions",
+                    "Revenue": "Revenue (USD)"
+                },
+                color_discrete_sequence=[navy, blue, teal, "#7C91B8", "#B5C5D8"]
+            )
+            bubble_fig.update_traces(
+                textposition="top center",
+                marker=dict(opacity=0.82, line=dict(width=1, color="white")),
+                hovertemplate="<b>%{text}</b><br>Conversion: %{x:.2f}%<br>Sessions: %{y:,.0f}<br>Revenue: $%{marker.size:,.2f}<extra></extra>"
+            )
+            bubble_fig.update_layout(
+                height=360,
+                showlegend=False,
+                margin=dict(t=55, b=45, l=15, r=15)
+            )
+            st.plotly_chart(chart(bubble_fig, 360), width="stretch")
+
+        journey_fig = go.Figure()
+        journey_fig.add_trace(go.Scatter(
+            x=p["platform"],
+            y=p["Sessions"],
+            name="Sessions",
+            mode="lines+markers",
+            line=dict(color=blue, width=3, shape="spline"),
+            marker=dict(size=10),
+            hovertemplate="%{x}<br>Sessions: %{y:,.0f}<extra></extra>"
+        ))
+        journey_fig.add_trace(go.Scatter(
+            x=p["platform"],
+            y=p["Purchases"],
+            name="Purchases",
+            mode="lines+markers",
+            yaxis="y2",
+            line=dict(color=teal, width=3, shape="spline"),
+            marker=dict(size=10),
+            hovertemplate="%{x}<br>Purchases: %{y:,.0f}<extra></extra>"
+        ))
+        journey_fig.update_layout(
+            title="Customer Journey: Sessions to Purchases",
+            height=370,
+            template="plotly_white",
+            hovermode="x unified",
+            yaxis=dict(title="Sessions", showgrid=True, gridcolor="#E8EDF4"),
+            yaxis2=dict(title="Purchases", overlaying="y", side="right", showgrid=False),
+            legend=dict(orientation="h", y=1.12),
+            margin=dict(t=75, b=45, l=55, r=55)
+        )
+        st.plotly_chart(chart(journey_fig, 370), width="stretch")
+
+        gauge_col, note_col = st.columns([1, 2])
+
+        with gauge_col:
+            gauge_fig = go.Figure(go.Indicator(
+                mode="gauge+number",
+                value=overall_conversion,
+                number=dict(suffix="%", font=dict(size=34, color=navy)),
+                title=dict(text="Overall Conversion Rate", font=dict(size=15, color=navy)),
+                gauge=dict(
+                    axis=dict(range=[0, 100], ticksuffix="%"),
+                    bar=dict(color=teal),
+                    bgcolor="#EDF2F7",
+                    borderwidth=0,
+                    steps=[
+                        dict(range=[0, 25], color="#F1F5F9"),
+                        dict(range=[25, 50], color="#E2EAF4"),
+                        dict(range=[50, 100], color="#D5EAE7")
+                    ]
+                )
+            ))
+            gauge_fig.update_layout(
+                height=260,
+                margin=dict(t=55, b=20, l=25, r=25)
+            )
+            st.plotly_chart(chart(gauge_fig, 260), width="stretch")
+
+        with note_col:
+            st.markdown("#### What the metrics tell us")
+            st.markdown(
+                f"- **{top_sessions['platform']}** leads in customer session volume."
+            )
+            st.markdown(
+                f"- **{top_revenue['platform']}** generates the highest recorded revenue."
+            )
+            st.markdown(
+                f"- **{top_conversion['platform']}** has the strongest conversion rate."
+            )
+            st.caption(
+                "Bubble size represents revenue. The customer journey chart "
+                "uses separate axes so sessions and purchases remain readable."
+            )
+
+        st.divider()
+        st.markdown("### Key findings")
+
+        top_sessions = p.loc[p["Sessions"].idxmax()]
+        top_revenue = p.loc[p["Revenue"].idxmax()]
+        top_conversion = p.loc[p["Conversion"].idxmax()]
+
+        st.markdown(
+            f"**Traffic leader:** {top_sessions['platform']} "
+            f"has the highest session volume "
+            f"({top_sessions['Sessions']:,.0f} sessions)."
+        )
+
+        st.markdown(
+            f"**Revenue leader:** {top_revenue['platform']} "
+            f"contributes the highest recorded revenue "
+            f"({money(top_revenue['Revenue'])})."
+        )
+
+        st.markdown(
+            f"**Conversion leader:** {top_conversion['platform']} "
+            f"has the highest platform conversion rate "
+            f"({top_conversion['Conversion']:.2f}%)."
+        )
+
+        st.divider()
+        st.markdown("### Business opportunities")
+
+        if top_sessions["platform"] != top_revenue["platform"]:
+            st.info(
+                "Investigate why the platform attracting the most sessions "
+                "is different from the revenue leader. Compare purchase "
+                "behaviour and average order value."
+            )
+        else:
+            st.info(
+                "The traffic and revenue leaders are the same platform. "
+                "Study its successful engagement and purchasing patterns."
+            )
+
+        if not customer.empty and "customer_segment" in customer.columns:
+            c = customer.copy()
+            c["Sessions"] = num(c, "total_sessions")
+            if not c.empty:
+                best = c.loc[c["Sessions"].idxmax()]
+                st.markdown(
+                    f"**Customer segment:** {best['customer_segment']} "
+                    f"has the highest session volume "
+                    f"({best['Sessions']:,.0f})."
+                )
+
+        if not traffic.empty and "traffic_source" in traffic.columns:
+            t = traffic.copy()
+            t["Sessions"] = num(t, "total_sessions")
+            if not t.empty:
+                best = t.loc[t["Sessions"].idxmax()]
+                st.markdown(
+                    f"**Acquisition:** {best['traffic_source']} "
+                    f"is the leading traffic source by sessions "
+                    f"({best['Sessions']:,.0f})."
+                )
+
+        st.caption(
+            "Insights are calculated from historical Gold datasets. "
+            "They represent observed patterns, not causal conclusions. "
+            "The historical dashboard uses a 100,000-session sample."
+        )
 
 
 # ---------------- FOOTER ----------------
@@ -1243,7 +1614,7 @@ if page == "Live Operations":
 st.markdown("---")
 st.markdown(
     "<div style='text-align:center;color:#718096;font-size:11px;padding:10px;'>"
-    "SMART RETAIL COMMERCE INTELLIGENCE · BIG DATA ENGINEERING<br>"
+    "SMART RETAIL E-COMMERCE INTELLIGENCE · BIG DATA ENGINEERING<br>"
     "KAFKA · SPARK STRUCTURED STREAMING · DELTA LAKE · PLOTLY"
     "</div>",
     unsafe_allow_html=True

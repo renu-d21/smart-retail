@@ -10,7 +10,6 @@ KAFKA_SERVER = "localhost:9092"
 
 BASE = "data/realtime"
 DELTA_PATH = f"{BASE}/events_delta"
-PARQUET_PATH = f"{BASE}/events_parquet"
 
 os.makedirs(BASE, exist_ok=True)
 
@@ -53,7 +52,6 @@ spark.sparkContext.setLogLevel("WARN")
 print("\nREAL-TIME SPARK CONSUMER STARTED")
 print(f"Kafka topic: {KAFKA_TOPIC}")
 print(f"Delta output: {DELTA_PATH}")
-print(f"Parquet output: {PARQUET_PATH}")
 
 raw = (
     spark.readStream
@@ -84,15 +82,6 @@ delta_query = (
     .start(DELTA_PATH)
 )
 
-parquet_query = (
-    events.writeStream
-    .format("parquet")
-    .outputMode("append")
-    .option("path", PARQUET_PATH)
-    .option("checkpointLocation", f"{BASE}/checkpoint_parquet")
-    .trigger(processingTime="5 seconds")
-    .start()
-)
 
 print("\nStreaming to Delta Lake and Parquet.")
 print("Press Ctrl+C to stop.")
